@@ -1,0 +1,20 @@
+# built from your own copy of the game: never commit these
+build/
+build-*/
+export/
+gen*/
+modgen/
+orig.exe
+orig_*.dll
+orig.bin
+gamebin
+# Recomp-Framework is checked out (or linked) here
+framework
+# local
+.venv/
+.vscode/
+.DS_Store
+compile_commands.json
+trial.log
+trial-sample.txt
+*.log

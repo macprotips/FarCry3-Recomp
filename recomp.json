@@ -1,0 +1,7 @@
+{
+  "name": "FarCry3-Recomp",
+  "target": "win32",
+  "game_folder": "Far Cry 3",
+  "game_file": "bin/farcry3.exe",
+  "env_prefix": "FARCRY3"
+}

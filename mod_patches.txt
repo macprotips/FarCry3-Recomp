@@ -1,0 +1,21 @@
+# Guest instructions in the MODULES replaced by C (rebased addresses): "address =bytes C code". The bytes are the
+# code at that address in the Steam release; in another version or a modified copy the patch moves to wherever those
+# bytes are (and is skipped, with a warning, when they aren't there).
+# systemdetection.dll (0x13100000) is a debug build: _RTC_CheckEsp (0x131c0520) begins "jne fail" on the caller's
+# "cmp ebp, esp" flags, which don't cross a translated call. Drop the jne so it falls through to its ret.
+131c0520 =7501c3558bec83ec0050525356578b45 ;
+
+# FC3.dll (0x10000000, not rebased): the multi-GPU count probe (F_10aba920) returns E_FAIL when gdi32 has no
+# D3DKMTOpenAdapterFromHdc/D3DKMTEscape, but its caller (F_10abab70) treats any nonzero result as success and reads
+# its uninitialized count (millions of render-target sets). Return 0 there: "no count", so the caller uses 1 GPU.
+10abab56 =b8054000805d81c448020000c3 R_eax = 0u;
+
+# FC3.dll: the constructor of the 3D-texture streaming object (F_11519b70, 0x1c0 bytes from the engine's pool) leaves
+# its three upload descriptors (+0xa4..+0x103) unset, and F_11518d80 copies with them on its first update. Windows
+# hands the pool fresh, zeroed pages, so that first copy is 0 bytes; here the block held old data and the copy read
+# garbage pointers. Zero them in the constructor (at the instruction that stores +0x34).
+11519d1f =897b34f30f118304010000f30f118308010000 wr32(R_ebx + 0x34u, R_edi); memset(G2H(R_ebx + 0xa4u), 0, 0x60);
+
+# Loading marker: MuteAllC logs the loading screen fading the game in/out (one line a load, in the player's log for
+# bug reports; work/drive/quick.sh waits for its 2nd "unmute": the game has loaded)
+1146e660 =558bec56578bf933f639774c7626538b5d083b750c74 { void rt_log(const char *, ...); rt_log("[probe] MuteAllC(%s, except %d, fade %.2f) (from %08x)", rd8(R_esp + 4u) ? "mute" : "unmute", (int)rd32(R_esp + 8u), rdf(R_esp + 0xcu), rd32(R_esp)); PUSHL(R_ebp); }
