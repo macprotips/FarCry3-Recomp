@@ -8,13 +8,11 @@ orig.exe
 orig_*.dll
 orig.bin
 gamebin
-# Recomp-Framework is checked out (or linked) here
+# Recomp-Framework, cloned or linked here
 framework
 # local
 .venv/
 .vscode/
 .DS_Store
 compile_commands.json
-trial.log
-trial-sample.txt
 *.log

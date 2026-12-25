@@ -74,7 +74,7 @@ RT_METAL_THREAD=0 build/FarCry3.app/Contents/MacOS/FarCry3
 | Path | Contents |
 |---|---|
 | `src/` | Game-specific runtime settings, startup checks, Uplay stand-in |
-| `mod_patches.txt`, `patches.txt`, `native.txt` | Fixes applied to the recompiled code |
-| `scripts/` | Build script and debugging helpers |
+| `mod_patches.txt` | Fixes applied to the recompiled code |
+| `scripts/` | Build script |
 | `setup/` | The setup app; `setup/make-setup.sh` builds it with this source packed inside |
 | `Makefile` | Project settings; build rules come from `framework/win32/win32.mk` |

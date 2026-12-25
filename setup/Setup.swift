@@ -1,11 +1,9 @@
-// Far Cry 3 Setup: finds the player's copy of the game, then runs install.sh (unpack the source it carries, build,
-// install) and shows its progress. Built by setup/make-setup.sh.
+// Far Cry 3 Setup: finds the player's copy of the game, runs install.sh and shows its progress.
+// Built by setup/make-setup.sh.
 import SwiftUI
 import AppKit
 
-#if !SNAPSHOT   // setup/snapshot.swift renders the screens to images instead
 @main
-#endif
 struct SetupApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     var body: some Scene {
@@ -37,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 enum Game {
     static let exe = "bin/farcry3.exe"
 
-    // Every Steam library: the default one and those libraryfolders.vdf lists (other drives included)
+    // Looks in the default Steam library, then those listed in libraryfolders.vdf
     static func find() -> URL? {
         let steam = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Steam")
@@ -53,7 +51,7 @@ enum Game {
             .first(where: isGame)
     }
 
-    // The folder chosen, its bin/ folder, or farcry3.exe itself: the install folder above them
+    // The install folder, given itself, its bin folder or farcry3.exe
     static func normalize(_ url: URL) -> URL? {
         var folder = url
         if folder.lastPathComponent.lowercased() == "farcry3.exe" { folder.deleteLastPathComponent() }
@@ -74,7 +72,7 @@ final class Installer: ObservableObject {
 
     enum Phase: Equatable { case ready, needsTools, working, done(app: URL), failed(String) }
 
-    // The stages install.sh announces ("==> " lines) in order, with a rough share of the time each takes
+    // install.sh's stages in order: share of the progress bar and usual duration
     private static let stages: [(weight: Double, seconds: Double)] = [
         (0.04, 40),     // Unpacking the source
         (0.01, 5),      // Checking requirements
@@ -129,7 +127,6 @@ final class Installer: ObservableObject {
         progress = 0
         stageTitle = "Starting"
         phase = .working
-        // a long build: keep the Mac awake for it
         activity = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleSystemSleepDisabled], reason: "Building Far Cry 3")
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
@@ -146,7 +143,7 @@ final class Installer: ObservableObject {
         try? pipe.fileHandleForWriting.close()
         guard pid > 0 else { finish(status: 1); return }
 
-        // read until the script and everything it started close the pipe, then collect its exit status
+        // read until everything the script started has closed the pipe, then collect its status
         let child = pid
         let output = pipe.fileHandleForReading
         Thread.detachNewThread {
@@ -172,7 +169,7 @@ final class Installer: ObservableObject {
         }
     }
 
-    // The script and everything it starts (make, clang...) get a process group of their own, so stop() reaches all
+    // In a process group of its own, so stop() reaches everything the script starts
     private func spawn(_ argv: [String], output: Int32) -> pid_t {
         var attributes: posix_spawnattr_t?
         posix_spawnattr_init(&attributes)
@@ -187,7 +184,7 @@ final class Installer: ObservableObject {
             posix_spawnattr_destroy(&attributes)
             posix_spawn_file_actions_destroy(&actions)
         }
-        // apps start with a bare environment: give the build the usual tool paths
+        // apps start with a bare environment
         let environment = [
             "HOME=\(NSHomeDirectory())",
             "PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin",
@@ -224,7 +221,7 @@ final class Installer: ObservableObject {
         if log.count > 500 { log.removeFirst(log.count - 500) }
     }
 
-    // Within a stage nothing reports progress: ease toward its end by the time it usually takes
+    // Nothing reports progress within a stage: ease toward its end over its usual duration
     private func tick() {
         guard stage >= 0 else { return }
         let done = Self.stages[..<stage].reduce(0) { $0 + $1.weight }
@@ -252,7 +249,7 @@ final class Installer: ObservableObject {
         install.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
         install.arguments = ["--install"]
         try? install.run()
-        // Apple's installer runs on its own: carry on once its tools are there
+        // Apple's installer runs separately: wait for its tools to appear
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { timer in
             Task { @MainActor in
                 guard Installer.hasDeveloperTools else { return }
@@ -264,9 +261,9 @@ final class Installer: ObservableObject {
 
     func chooseGame() {
         let panel = NSOpenPanel()
-        panel.message = "Choose the Far Cry 3 folder (the one with bin and data_win32 in it)"
+        panel.message = "Choose the Far Cry 3 folder (the one with bin and data_win32 in it), or farcry3.exe"
         panel.canChooseDirectories = true
-        panel.canChooseFiles = false
+        panel.canChooseFiles = true
         panel.directoryURL = game ?? FileManager.default.homeDirectoryForCurrentUser
         guard panel.runModal() == .OK, let url = panel.url else { return }
         if let folder = Game.normalize(url) {
@@ -424,7 +421,7 @@ struct GameFolderRow: View {
                 Text(game == nil ? "Game not found" : "Your copy of Far Cry 3")
                     .font(.callout.weight(.medium))
                 Text(game.map { ($0.path as NSString).abbreviatingWithTildeInPath }
-                     ?? "Choose the folder Steam installed it in.")
+                     ?? "Choose your Far Cry 3 folder.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
