@@ -65,7 +65,8 @@ ln -sf "$GAME/$GAME_FILE" orig.exe
 ln -sfn "$GAME/bin" gamebin
 
 step 4 "Translating the game's code to C"
-make -s gen PYTHON=.venv/bin/python
+make -s gen PYTHON=.venv/bin/python ||
+    die "the game's code could not be read. In Steam: Far Cry 3 > Properties > Installed Files > Verify integrity of game files"
 
 step 5 "Compiling and packaging"
 make -s -j"$(sysctl -n hw.ncpu)" build PYTHON=.venv/bin/python

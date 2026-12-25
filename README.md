@@ -77,4 +77,5 @@ RT_METAL_THREAD=0 build/FarCry3.app/Contents/MacOS/FarCry3
 | `mod_patches.txt` | Fixes applied to the recompiled code |
 | `scripts/` | Build script |
 | `setup/` | The setup app; `setup/make-setup.sh` builds it with this source packed inside |
+| `tests/` | Checks to run before a release (`make check`) |
 | `Makefile` | Project settings; build rules come from `framework/win32/win32.mk` |

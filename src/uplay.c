@@ -2,6 +2,7 @@
 // Signatures and return values follow FC3.dll's call sites. Overlapped operations complete at once.
 #include "rt32.h"
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,15 +102,13 @@ CSHIM(upc_r1_loader_UPLAY_ACH_EarnAchievement) {   // (id, overlapped)
 }
 
 // ---- saves ----
-// saves/<slot>.sav and <slot>.name in the data folder. Writes collect in memory and Close replaces the file atomically,
-// so a crash while saving keeps the previous save.
+// saves/<slot>.sav and <slot>.name in the data folder. Write goes to a temporary file, so the game hears about a full
+// disk, and Close puts it in place: a crash or an error while saving keeps the previous save.
 #define MAX_OPEN 8
 typedef struct {
     int used;
     uint32_t slot;
-    char *data;   // written so far
-    size_t size, capacity;
-    int written;
+    FILE *file;   // the temporary file, once written to
     char name[256];
     int named;
 } SaveHandle;
@@ -121,18 +120,19 @@ static void save_path(char *out, size_t n, uint32_t slot, const char *extension)
     snprintf(out, n, "%s/saves/%u.%s", rt_data_dir, slot, extension);
 }
 
-static int write_atomic(const char *path, const void *data, size_t size) {
-    char temp[1200];
+static int write_synced(FILE *file, const void *data, size_t size) {
+    return file && fwrite(data, 1, size, file) == size && fflush(file) == 0 && fsync(fileno(file)) == 0;
+}
+
+// <slot>.<extension>.tmp takes the place of <slot>.<extension>
+static void replace(uint32_t slot, const char *extension) {
+    char temp[1200], path[1200];
+    save_path(path, sizeof path, slot, extension);
     snprintf(temp, sizeof temp, "%s.tmp", path);
-    FILE *file = fopen(temp, "wb");
-    if (!file)
-        return 0;
-    int ok = fwrite(data, 1, size, file) == size && fflush(file) == 0 && fsync(fileno(file)) == 0;
-    ok = fclose(file) == 0 && ok;
-    if (ok && rename(temp, path) == 0)
-        return 1;
-    unlink(temp);
-    return 0;
+    if (rename(temp, path) == 0)
+        rt_log("[uplay] saved %u.%s", slot, extension);
+    else
+        rt_log("[uplay] saving %u.%s failed: %s", slot, extension, strerror(errno));
 }
 
 static SaveHandle *handle_of(uint32_t handle) {
@@ -220,17 +220,27 @@ CSHIM(upc_r1_loader_UPLAY_SAVE_Read) {   // (handle, bytes, offset, char **buffe
 
 CSHIM(upc_r1_loader_UPLAY_SAVE_Write) {   // (handle, bytes, char **buffer, overlapped)
     SaveHandle *save = handle_of(ARG(0));
+    int ok = 0;
     if (save && ARG(2)) {
-        size_t need = save->size + ARG(1);
-        if (need > save->capacity) {
-            save->capacity = need * 2;
-            save->data = realloc(save->data, save->capacity);
+        char path[1200];
+        save_path(path, sizeof path, save->slot, "sav.tmp");
+        if (!save->file)
+            save->file = fopen(path, "wb");
+        ok = write_synced(save->file, G2H(rd32(ARG(2))), ARG(1));
+        static int failed;   // the game tries again several times a second: log it once
+        if (ok)
+            failed = 0;
+        else {   // it doesn't close a save it couldn't write
+            if (!failed)
+                rt_log("[uplay] saving slot %u failed: %s", save->slot, strerror(errno));
+            failed = 1;
+            if (save->file)
+                fclose(save->file);
+            unlink(path);
+            memset(save, 0, sizeof *save);
         }
-        memcpy(save->data + save->size, G2H(rd32(ARG(2))), ARG(1));
-        save->size = need;
-        save->written = 1;
     }
-    complete(ARG(3), save ? UPLAY_OK : 1);
+    complete(ARG(3), ok ? UPLAY_OK : 1);
     return 1;
 }
 
@@ -247,19 +257,22 @@ CSHIM(upc_r1_loader_UPLAY_SAVE_Close) {   // (handle)
     SaveHandle *save = handle_of(ARG(0));
     if (!save)
         return 0;
-    char path[1200];
-    if (save->written) {
-        save_path(path, sizeof path, save->slot, "sav");
-        if (write_atomic(path, save->data, save->size))
-            rt_log("[uplay] saved slot %u (%zu bytes)", save->slot, save->size);
-        else
-            rt_log("[uplay] saving slot %u to %s failed", save->slot, path);
+    if (save->file) {
+        fclose(save->file);
+        replace(save->slot, "sav");
     }
     if (save->named) {
-        save_path(path, sizeof path, save->slot, "name");
-        write_atomic(path, save->name, strlen(save->name));
+        char path[1200];
+        save_path(path, sizeof path, save->slot, "name.tmp");
+        FILE *file = fopen(path, "wb");
+        int ok = write_synced(file, save->name, strlen(save->name));
+        if (file)
+            fclose(file);
+        if (ok)
+            replace(save->slot, "name");
+        else
+            unlink(path);
     }
-    free(save->data);
     memset(save, 0, sizeof *save);
     return 1;
 }

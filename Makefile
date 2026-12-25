@@ -2,6 +2,7 @@
 #   make gen           translate the game to C (gen/, modgen/)
 #   make -j8 build     build/FarCry3
 #   make package       build/FarCry3.app
+#   make check         the checks to pass before a release
 #   make runtime       compile the runtime and src/ only; needs no game files
 FW        = framework
 BUILD     = build
@@ -31,4 +32,6 @@ $(BUILD)/game/src/game.o: $(wildcard $(MODULE_DIR)/FC3.dll $(MODULE_DIR)/binkw32
 
 build: boot
 package: app
-.PHONY: build package
+check:
+	tests/check.sh
+.PHONY: build package check

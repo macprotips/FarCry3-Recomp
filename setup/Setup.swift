@@ -88,6 +88,7 @@ final class Installer: ObservableObject {
     @Published var stageTitle = ""
     @Published var progress = 0.0
     @Published var log: [String] = []
+    @Published var skippedFixes = false
 
     private var pid: pid_t = 0
     private var stage = -1
@@ -95,6 +96,7 @@ final class Installer: ObservableObject {
     private var ticker: Timer?
     private var activity: NSObjectProtocol?
     private var lastError = ""
+    private var toolsTimer: Timer?
 
     var isRunning: Bool { phase == .working }
 
@@ -123,6 +125,7 @@ final class Installer: ObservableObject {
 
         log = []
         lastError = ""
+        skippedFixes = false
         stage = -1
         progress = 0
         stageTitle = "Starting"
@@ -216,6 +219,8 @@ final class Installer: ObservableObject {
                 stageTitle = title.trimmingCharacters(in: .whitespaces)
             } else if line.hasPrefix("error: ") {
                 lastError = String(line.dropFirst(7))
+            } else if line.hasPrefix("WARNING: patch") {
+                skippedFixes = true
             }
         }
         if log.count > 500 { log.removeFirst(log.count - 500) }
@@ -250,13 +255,21 @@ final class Installer: ObservableObject {
         install.arguments = ["--install"]
         try? install.run()
         // Apple's installer runs separately: wait for its tools to appear
-        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { timer in
-            Task { @MainActor in
-                guard Installer.hasDeveloperTools else { return }
-                timer.invalidate()
-                Installer.shared.phase = .ready
-            }
+        toolsTimer?.invalidate()
+        toolsTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
+            Task { @MainActor in Installer.shared.checkDeveloperTools() }
         }
+    }
+
+    private func checkDeveloperTools() {
+        guard phase == .needsTools, Self.hasDeveloperTools else { return }
+        toolsTimer?.invalidate()
+        phase = .ready
+    }
+
+    static func showLog() {
+        NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/Far Cry 3 Setup.log"))
     }
 
     func chooseGame() {
@@ -341,7 +354,7 @@ struct SetupView: View {
             Button("Install Command Line Tools") { installer.installDeveloperTools() }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-            Text("Setup continues once they're installed.")
+            Text("Once they're installed, click Install again.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -371,6 +384,15 @@ struct SetupView: View {
                 .foregroundStyle(.green)
             Text("Far Cry 3 is in your \(app.deletingLastPathComponent().lastPathComponent) folder.")
                 .multilineTextAlignment(.center)
+            if installer.skippedFixes {
+                Text("Some of this port's fixes don't fit your copy of the game and were left out, so you may run into problems.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Show Log") { Installer.showLog() }
+                    .buttonStyle(.link)
+            }
             Button {
                 NSWorkspace.shared.openApplication(at: app, configuration: .init()) { _, _ in
                     DispatchQueue.main.async { NSApp.terminate(nil) }
@@ -392,11 +414,8 @@ struct SetupView: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
-                Button("Show Log") {
-                    NSWorkspace.shared.open(FileManager.default.homeDirectoryForCurrentUser
-                        .appendingPathComponent("Library/Logs/Far Cry 3 Setup.log"))
-                }
-                .controlSize(.large)
+                Button("Show Log") { Installer.showLog() }
+                    .controlSize(.large)
                 Button("Try Again") { installer.start() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)

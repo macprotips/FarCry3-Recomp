@@ -226,6 +226,7 @@ static const RtGame32 far_cry_3 = {
                  | RT_F2_MMDEVICE            // the sound engine opens the default endpoint's session
                  | RT_F2_XAPO                // and runs its reverb and dialogue as XAudio2 effects
                  | RT_F2_DINPUT_MOUSE_BUFFER // the mouse is read through GetDeviceData
+                 | RT_F2_DRAG_MOTION         // look around with any button held
                  | RT_F2_FRAME_PACING        // steady 60: the game presents without vsync
                  | RT_F2_METAL_THREAD,       // encode draws on a thread of their own
 };
